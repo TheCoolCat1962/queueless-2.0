@@ -2,13 +2,16 @@
 
 Community-powered guide to real business wait times and local activity in the **New Orleans metro**.
 
-## Current phase: 1 — frontend foundation
+## Current progress
 
 - Explore screen (search, category chips, map placeholder, recent reports, discover places), Favorites, Report, Profile, Settings.
 - Theme (System/Light/Dark) and accent (Blue/Emerald/Orange/Purple/Pink/Teal), applied instantly and saved in `localStorage`.
 - Wait-status colors are fixed tokens, independent of the accent.
-- All data goes through `src/lib/data/places-service.ts` (`PlacesDataService`). The Phase 1 implementation returns `not_connected` — **no fake businesses, reports, pins or activity**.
+- All UI data goes through `src/lib/data/places-service.ts` (`PlacesDataService`). Business discovery can use Google Places (New) through a server-only adapter; the API key stays on the server. Missing configuration shows an honest setup state. Reports and favorites remain unconnected — **no fake businesses, reports, pins or activity**.
+- Discovery supports business-name/address search and category filters within the existing provisional South Shore rectangle, excluding Covington. Google-sourced business details include Google Maps and third-party attribution; a discovered business still has **Wait unknown** without a genuine, valid community report.
 - Rules in `src/lib/wait.ts`: no report = "unknown" (never 0 min); reports expire after 90 minutes.
+
+For Google Cloud/Lovable setup, cost limits, caching restrictions, and the remaining launch requirements, see [Google Places discovery](docs/google-places.md). The integration remains usable without credentials; real Google API responses have not been verified in this development environment.
 
 ## Run / test
 
@@ -38,14 +41,15 @@ bun run lint
 bun x --no-install prettier --check .
 ```
 
-The existing ESLint baseline includes 71 formatting errors and 9 React refresh warnings; Prettier also reports existing formatting issues. This workflow reports that debt without fixing files or weakening either tool's configuration. Once the baseline is resolved, remove `continue-on-error` from the two style steps in a separate reviewed PR.
+The project still has existing formatting errors and React refresh warnings. ESLint and Prettier report the current baseline without blocking these checks or weakening either tool's configuration. Once the baseline is resolved, remove `continue-on-error` from the two style steps in a separate reviewed PR.
 
 The workflow uses a read-only `contents: read` GitHub token, does not persist checkout credentials, and needs no additional secrets or application dependencies. Actions are pinned to commit SHAs; update those pins and the Bun/Node versions deliberately and verify the same commands before changing them. It does not deploy or merge changes. Making **Tests, types, and build** mandatory for merging requires a separate repository ruleset or branch-protection setting; this PR does not change those settings.
 
 ## TODO
 
-- **Google Places**: implement `PlacesDataService.searchBusinesses` server-side (key never in client), map results to `Business`; mount a real map in `MapPanel`.
+- **Interactive map**: mount a real Google Map in `MapPanel`; the current panel remains an honest setup placeholder.
 - **Metro boundary validation**: replace the bounding box in `src/lib/region.ts` with a metro polygon; reject Northshore (e.g. Covington) results.
+- **Public launch**: add public Terms of Use and Privacy Policy that include the required Google terms/privacy links; review provider policies and deployment-wide cost/access controls.
 - **Supabase / Auth / RLS**: tables for wait reports & favorites, RLS per user, optional sign-in.
 - **Reporting**: submission flow, 90-minute expiry enforced server-side, abuse protection.
 - **GitHub / Codex handoff**: connect GitHub, keep `AGENTS.md` rules current.
