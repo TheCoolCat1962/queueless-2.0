@@ -5,11 +5,18 @@ import type { Business, CategoryId } from "../types";
 import type { ServiceResult } from "./places-service";
 import { hasSearchIntent, normalizeSearch } from "./places-query";
 import type { BusinessSearch } from "./places-query";
+import {
+  classifyGoogleFailure,
+  reportPlacesDiagnostic,
+  safeGoogleErrorInfo,
+  type PlacesDiagnostic,
+} from "./places-diagnostics.server";
 
 interface SearchOptions {
   apiKey?: () => string | undefined;
   fetcher?: typeof fetch;
   now?: () => number;
+  diagnostics?: (diagnostic: PlacesDiagnostic) => void;
 }
 
 type SearchResult = ServiceResult<Business[]>;
@@ -168,18 +175,38 @@ function unavailable(): SearchResult {
   };
 }
 
+class ProviderFailure extends Error {
+  constructor(readonly diagnostic: PlacesDiagnostic) {
+    super("Places request failed");
+  }
+}
+
 /** Limits apply to this server instance. Only pending requests are shared; results are never cached. */
 export function createGooglePlacesSearch(options: SearchOptions = {}) {
   const apiKey = options.apiKey ?? (() => process.env["GOOGLE_PLACES_API_KEY"]);
   const fetcher = options.fetcher ?? fetch;
   const now = options.now ?? Date.now;
+  const diagnostics = options.diagnostics ?? reportPlacesDiagnostic;
   const inFlight = new Map<string, Promise<SearchResult>>();
   let requestTimes: number[] = [];
   let cooldownUntil = 0;
 
+  function report(diagnostic: PlacesDiagnostic) {
+    try {
+      diagnostics(diagnostic);
+    } catch {
+      // Diagnostics must never change search behavior or trigger another paid request.
+    }
+  }
+
   async function request(search: BusinessSearch, key: string): Promise<SearchResult> {
     const controller = new AbortController();
     let timeout: ReturnType<typeof setTimeout> | undefined;
+    const progress: {
+      upstreamStatus: number | null;
+      stage: PlacesDiagnostic["stage"];
+      timedOut: boolean;
+    } = { upstreamStatus: null, stage: "fetch", timedOut: false };
     try {
       return await Promise.race([
         (async (): Promise<SearchResult> => {
@@ -190,7 +217,9 @@ export function createGooglePlacesSearch(options: SearchOptions = {}) {
           const response = await fetcher(ENDPOINT, {
             method: "POST",
             cache: "no-store",
-            redirect: "error",
+            // Older Workers runtimes reject redirect: "error" before making a request.
+            // Manual mode works across runtimes and never forwards the key on redirects.
+            redirect: "manual",
             headers: {
               "Content-Type": "application/json",
               "X-Goog-Api-Key": key,
@@ -209,7 +238,20 @@ export function createGooglePlacesSearch(options: SearchOptions = {}) {
               },
             }),
           });
-          if (!response.ok) throw new Error("Provider unavailable");
+          progress.upstreamStatus = response.status;
+          progress.stage = "response";
+          if (!response.ok) {
+            const info =
+              response.status >= 300 && response.status < 400
+                ? {}
+                : safeGoogleErrorInfo(await response.json().catch(() => null));
+            throw new ProviderFailure({
+              category: classifyGoogleFailure(response.status, info),
+              stage: "response",
+              upstreamStatus: progress.upstreamStatus,
+              ...info,
+            });
+          }
           const body: unknown = await response.json();
           const parsed = responseSchema.safeParse(body);
           if (!parsed.success) throw new Error("Invalid provider response");
@@ -217,13 +259,27 @@ export function createGooglePlacesSearch(options: SearchOptions = {}) {
         })(),
         new Promise<never>((_, reject) => {
           timeout = setTimeout(() => {
+            progress.timedOut = true;
             controller.abort();
             reject(new Error("Provider timed out"));
           }, TIMEOUT_MS);
         }),
       ]);
-    } catch {
+    } catch (error) {
       cooldownUntil = now() + COOLDOWN_MS;
+      report(
+        error instanceof ProviderFailure
+          ? error.diagnostic
+          : {
+              category: progress.timedOut
+                ? "timeout"
+                : progress.stage === "response"
+                  ? "invalid_response"
+                  : "network_or_runtime",
+              stage: progress.stage,
+              upstreamStatus: progress.upstreamStatus,
+            },
+      );
       return unavailable();
     } finally {
       if (timeout !== undefined) clearTimeout(timeout);
@@ -233,13 +289,21 @@ export function createGooglePlacesSearch(options: SearchOptions = {}) {
   return function searchGooglePlaces(input: unknown): Promise<SearchResult> {
     const search = normalizeSearch(input);
     if (!search) {
+      report({ category: "request_validation", stage: "validation", upstreamStatus: null });
       return Promise.resolve({
         status: "error",
         message: "Enter a search of 3 to 120 characters, or choose a category.",
       });
     }
-    const key = apiKey()?.trim();
+    let key: string | undefined;
+    try {
+      key = apiKey()?.trim();
+    } catch {
+      report({ category: "runtime_configuration", stage: "configuration", upstreamStatus: null });
+      return Promise.resolve(unavailable());
+    }
     if (!key) {
+      report({ category: "configuration_missing", stage: "configuration", upstreamStatus: null });
       return Promise.resolve({
         status: "not_connected",
         reason: "Business search is not connected yet.",
@@ -257,6 +321,7 @@ export function createGooglePlacesSearch(options: SearchOptions = {}) {
       requestTimes.length >= MAX_PER_DAY ||
       requestTimes.filter((time) => time > currentTime - 60_000).length >= MAX_PER_MINUTE
     ) {
+      report({ category: "local_rate_limit", stage: "limit", upstreamStatus: null });
       return Promise.resolve({
         status: "error",
         message: "Business search is temporarily limited. Please try again later.",
