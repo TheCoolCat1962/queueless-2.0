@@ -1,7 +1,10 @@
 /** Core domain types. Kept provider-agnostic so Google Places / Supabase can map into them. */
 export type CategoryId = "all" | "food" | "shopping" | "services" | "attractions";
 
-export interface LatLng { lat: number; lng: number }
+export interface LatLng {
+  lat: number;
+  lng: number;
+}
 
 export interface Business {
   id: string;
@@ -12,6 +15,8 @@ export interface Business {
   address: string;
   zip?: string;
   location: LatLng;
+  googleMapsUri?: string;
+  attributions?: { provider: string; providerUri?: string }[];
 }
 
 export interface WaitReport {
