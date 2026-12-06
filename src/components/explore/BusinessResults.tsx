@@ -2,13 +2,34 @@ import type { Business } from "@/lib/types";
 import { formatWait } from "@/lib/wait";
 import { CATEGORIES } from "./CategoryChips";
 
-export function BusinessResults({ businesses }: { businesses: Business[] }) {
+export function BusinessResults({
+  businesses,
+  selectedId,
+  onSelect,
+}: {
+  businesses: Business[];
+  selectedId: string | null;
+  onSelect: (id: string) => void;
+}) {
   return (
     <div className="min-w-0 space-y-3">
       <ul aria-label="Business results" className="min-w-0 space-y-3">
         {businesses.map((business) => (
-          <li key={business.id} className="min-w-0 rounded-2xl border border-border bg-card p-4">
-            <h3 className="break-words font-semibold">{business.name}</h3>
+          <li
+            key={business.id}
+            id={`business-${business.id}`}
+            className={`min-w-0 rounded-2xl border bg-card p-4 ${selectedId === business.id ? "border-primary ring-1 ring-primary" : "border-border"}`}
+          >
+            <h3>
+              <button
+                type="button"
+                aria-pressed={selectedId === business.id}
+                onClick={() => onSelect(business.id)}
+                className="min-h-10 break-words text-left font-semibold underline-offset-4 hover:underline focus-visible:rounded focus-visible:outline-2 focus-visible:outline-ring"
+              >
+                {business.name}
+              </button>
+            </h3>
             <p className="mt-1 break-words text-sm text-muted-foreground">{business.address}</p>
             <p className="mt-2 text-sm text-muted-foreground">
               {CATEGORIES.find((category) => category.id === business.category)?.label}

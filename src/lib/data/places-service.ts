@@ -1,10 +1,16 @@
 import type { Business, CategoryId, Favorite, WaitReport } from "../types";
 import { searchBusinesses } from "./places-search-fn";
+import { getMapConfiguration as getMapConfigurationRpc } from "./maps-config-fn";
 
 export type ServiceResult<T> =
   | { status: "ok"; data: T }
   | { status: "not_connected"; reason: string }
   | { status: "error"; message: string };
+
+export interface MapConfiguration {
+  /** Public in the browser; must be restricted to approved referrers and Maps JavaScript API. */
+  browserApiKey: string;
+}
 
 /** The UI depends only on this interface. Swap the implementation to connect real data. */
 export interface PlacesDataService {
@@ -15,6 +21,7 @@ export interface PlacesDataService {
   ): Promise<ServiceResult<Business[]>>;
   getRecentReports(): Promise<ServiceResult<WaitReport[]>>;
   getFavorites(): Promise<ServiceResult<Favorite[]>>;
+  getMapConfiguration(): Promise<ServiceResult<MapConfiguration>>;
 }
 
 const NOT_CONNECTED = "Real business data is not connected yet.";
@@ -30,6 +37,9 @@ export const notConnectedService: PlacesDataService = {
   },
   async getFavorites() {
     return { status: "not_connected", reason: "Accounts and favorites are not connected yet." };
+  },
+  async getMapConfiguration() {
+    return { status: "not_connected", reason: "Interactive maps are not connected yet." };
   },
 };
 
@@ -54,6 +64,16 @@ export const dataService: PlacesDataService = {
       return {
         status: "error",
         message: "Business search is temporarily unavailable. Try again shortly.",
+      };
+    }
+  },
+  async getMapConfiguration() {
+    try {
+      return await getMapConfigurationRpc();
+    } catch {
+      return {
+        status: "error",
+        message: "The map is temporarily unavailable. Try again shortly.",
       };
     }
   },
