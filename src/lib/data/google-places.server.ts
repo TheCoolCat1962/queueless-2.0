@@ -241,10 +241,17 @@ export function createGooglePlacesSearch(options: SearchOptions = {}) {
           progress.upstreamStatus = response.status;
           progress.stage = "response";
           if (!response.ok) {
-            const info =
-              response.status >= 300 && response.status < 400
-                ? {}
-                : safeGoogleErrorInfo(await response.json().catch(() => null));
+            const isRedirect = response.status >= 300 && response.status < 400;
+            if (isRedirect) {
+              try {
+                await response.body?.cancel();
+              } catch {
+                // Best-effort cleanup must not replace the original provider failure.
+              }
+            }
+            const info = isRedirect
+              ? {}
+              : safeGoogleErrorInfo(await response.json().catch(() => null));
             throw new ProviderFailure({
               category: classifyGoogleFailure(response.status, info),
               stage: "response",

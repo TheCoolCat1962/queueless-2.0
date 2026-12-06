@@ -484,6 +484,7 @@ describe("Google Places failure diagnostics", () => {
       });
       const readJson = vi.spyOn(redirected, "json");
       const readText = vi.spyOn(redirected, "text");
+      const cancelBody = vi.spyOn(redirected.body!, "cancel");
       fetcher.mockResolvedValueOnce(redirected);
 
       const result = await search(query);
@@ -496,11 +497,46 @@ describe("Google Places failure diagnostics", () => {
       expect(fetcher.mock.calls[0]?.[1]?.redirect).toBe("manual");
       expect(readJson).not.toHaveBeenCalled();
       expect(readText).not.toHaveBeenCalled();
+      expect(cancelBody).toHaveBeenCalledExactlyOnceWith();
+      expect(redirected.bodyUsed).toBe(true);
       expect(diagnostics.mock.calls).toEqual([
         [{ category: "redirect", stage: "response", upstreamStatus: status }],
       ]);
       expect(JSON.stringify({ result, diagnostics: diagnostics.mock.calls })).not.toMatch(
         /synthetic-test-credential|untrusted\.example|private-synthetic-query|private synthetic redirect body/,
+      );
+    },
+  );
+
+  it.each(["rejects", "throws"] as const)(
+    "preserves the redirect failure when body cancellation %s",
+    async (failure) => {
+      const { search, fetcher, diagnostics } = setup();
+      const redirected = response({}, 302);
+      const cancelBody = vi.spyOn(redirected.body!, "cancel");
+      const cancellationError = new Error(`${TEST_KEY}: private cancellation failure`);
+      if (failure === "rejects") {
+        cancelBody.mockRejectedValueOnce(cancellationError);
+      } else {
+        cancelBody.mockImplementationOnce(() => {
+          throw cancellationError;
+        });
+      }
+      fetcher.mockResolvedValueOnce(redirected);
+
+      const result = await search(query);
+
+      expect(cancelBody).toHaveBeenCalledExactlyOnceWith();
+      expect(fetcher).toHaveBeenCalledTimes(1);
+      expect(result).toEqual({
+        status: "error",
+        message: "Business search is temporarily unavailable. Please try again later.",
+      });
+      expect(diagnostics.mock.calls).toEqual([
+        [{ category: "redirect", stage: "response", upstreamStatus: 302 }],
+      ]);
+      expect(JSON.stringify([result, diagnostics.mock.calls])).not.toMatch(
+        /synthetic-test-credential|private cancellation failure/,
       );
     },
   );
