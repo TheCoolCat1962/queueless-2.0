@@ -4,14 +4,17 @@ Community-powered guide to real business wait times and local activity in the **
 
 ## Current progress
 
-- Explore screen (search, category chips, map placeholder, recent reports, discover places), Favorites, Report, Profile, Settings.
+- Explore screen (search, category chips, interactive map when configured, recent reports, discover places), Favorites, Report, Profile, Settings.
 - Theme (System/Light/Dark) and accent (Blue/Emerald/Orange/Purple/Pink/Teal), applied instantly and saved in `localStorage`.
+- Map appearance: **Queueless Map** follows the theme/accent; **Satellite** shows aerial imagery with labels. The setting is saved with the user's preferences. Map pins use the current genuine discovery results and do not imply a reported wait.
 - Wait-status colors are fixed tokens, independent of the accent.
 - All UI data goes through `src/lib/data/places-service.ts` (`PlacesDataService`). Business discovery can use Google Places (New) through a server-only adapter; the API key stays on the server. Missing configuration shows an honest setup state. Reports and favorites remain unconnected — **no fake businesses, reports, pins or activity**.
 - Discovery supports business-name/address search and category filters within the existing provisional South Shore rectangle, excluding Covington. Google-sourced business details include Google Maps and third-party attribution; a discovered business still has **Wait unknown** without a genuine, valid community report.
 - Rules in `src/lib/wait.ts`: no report = "unknown" (never 0 min); reports expire after 90 minutes.
 
 For Google Cloud/Lovable setup, cost limits, caching restrictions, and the remaining launch requirements, see [Google Places discovery](docs/google-places.md). The integration remains usable without credentials; real Google API responses have not been verified in this development environment.
+
+The map needs its own restricted browser key, separate from the private Places key. See [Interactive Google Maps setup](docs/google-maps.md) for configuration, map-load billing, and verification limits. Missing map configuration shows an honest setup state.
 
 ## Run / test
 
@@ -47,7 +50,6 @@ The workflow uses a read-only `contents: read` GitHub token, does not persist ch
 
 ## TODO
 
-- **Interactive map**: mount a real Google Map in `MapPanel`; the current panel remains an honest setup placeholder.
 - **Metro boundary validation**: replace the bounding box in `src/lib/region.ts` with a metro polygon; reject Northshore (e.g. Covington) results.
 - **Public launch**: add public Terms of Use and Privacy Policy that include the required Google terms/privacy links; review provider policies and deployment-wide cost/access controls.
 - **Supabase / Auth / RLS**: tables for wait reports & favorites, RLS per user, optional sign-in.

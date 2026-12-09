@@ -1,8 +1,10 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { useState } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { BusinessDiscovery } from "@/components/explore/BusinessDiscovery";
 import { dataService } from "@/lib/data/places-service";
+import { useBusinessDiscovery } from "@/lib/data/use-business-discovery";
 import type { CategoryId } from "@/lib/types";
 
 vi.mock("@/lib/data/places-service", () => ({
@@ -24,12 +26,32 @@ const business = {
 const search = vi.mocked(dataService.searchBusinesses);
 const clients: QueryClient[] = [];
 
+function DiscoveryHarness({ query, category }: { query: string; category: CategoryId }) {
+  const discovery = useBusinessDiscovery(query, category);
+  const [selectedId, setSelectedId] = useState<string | null>(null);
+  const activeSelectedId = discovery.businesses.some((item) => item.id === selectedId)
+    ? selectedId
+    : null;
+  return (
+    <>
+      <output aria-label="Active businesses">
+        {discovery.businesses.map((item) => item.id).join(",")}
+      </output>
+      <BusinessDiscovery
+        discovery={discovery}
+        selectedId={activeSelectedId}
+        onSelect={setSelectedId}
+      />
+    </>
+  );
+}
+
 function mount(query = "", category: CategoryId = "all") {
   const client = new QueryClient();
   clients.push(client);
   const view = (nextQuery: string, nextCategory: CategoryId) => (
     <QueryClientProvider client={client}>
-      <BusinessDiscovery query={nextQuery} category={nextCategory} />
+      <DiscoveryHarness query={nextQuery} category={nextCategory} />
     </QueryClientProvider>
   );
   return { ...render(view(query, category)), client, view };
@@ -151,5 +173,72 @@ describe("business discovery", () => {
     await waitFor(() =>
       expect(client.getQueryData(["places", "first search", "all"])).toBeUndefined(),
     );
+  });
+
+  it("selects a business without making another discovery request", async () => {
+    search.mockResolvedValue({ status: "ok", data: [business] });
+    mount("test cafe");
+
+    const button = await screen.findByRole("button", { name: business.name });
+    expect(button).toHaveAttribute("aria-pressed", "false");
+    fireEvent.click(button);
+    expect(button).toHaveAttribute("aria-pressed", "true");
+    fireEvent(window, new Event("resize"));
+    expect(search).toHaveBeenCalledTimes(1);
+    expect(screen.getByLabelText("Active businesses")).toHaveTextContent(business.id);
+  });
+
+  it("removes stale shared results immediately while a changed search is debouncing", async () => {
+    search.mockResolvedValue({ status: "ok", data: [business] });
+    const { rerender, view } = mount("first search");
+    const button = await screen.findByRole("button", { name: business.name });
+    fireEvent.click(button);
+    expect(button).toHaveAttribute("aria-pressed", "true");
+
+    rerender(view("second search", "all"));
+    expect(screen.getByLabelText("Active businesses")).toBeEmptyDOMElement();
+    expect(screen.queryByRole("button", { name: business.name })).not.toBeInTheDocument();
+    expect(search).toHaveBeenCalledTimes(1);
+
+    await waitFor(() => expect(search).toHaveBeenCalledTimes(2));
+  });
+
+  it("shares only finite in-area results with both the list and map view state", async () => {
+    search.mockResolvedValue({
+      status: "ok",
+      data: [
+        business,
+        {
+          ...business,
+          id: "outside",
+          name: "Outside fixture",
+          location: { lat: 30.4755, lng: -90.1009 },
+        },
+        {
+          ...business,
+          id: "invalid",
+          name: "Invalid fixture",
+          location: { lat: NaN, lng: -90.07 },
+        },
+      ],
+    });
+    mount("test cafe");
+
+    expect(await screen.findByRole("button", { name: business.name })).toBeInTheDocument();
+    expect(screen.getByLabelText("Active businesses").textContent).toBe(business.id);
+    expect(screen.queryByText("Outside fixture")).not.toBeInTheDocument();
+    expect(screen.queryByText("Invalid fixture")).not.toBeInTheDocument();
+  });
+
+  it("clears shared results after a provider error without retaining the last success", async () => {
+    search.mockResolvedValueOnce({ status: "ok", data: [business] });
+    search.mockResolvedValueOnce({ status: "error", message: "Provider unavailable." });
+    const { rerender, view } = mount("first search");
+    await screen.findByRole("button", { name: business.name });
+
+    rerender(view("second search", "all"));
+    expect(await screen.findByRole("alert")).toHaveTextContent("Provider unavailable.");
+    expect(screen.getByLabelText("Active businesses")).toBeEmptyDOMElement();
+    expect(screen.queryByRole("button", { name: business.name })).not.toBeInTheDocument();
   });
 });
